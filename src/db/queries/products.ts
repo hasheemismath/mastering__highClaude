@@ -1,11 +1,11 @@
 import { and, asc, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
-import { cacheLife, cacheTag } from "next/cache";
+import { cacheLife, cacheTag, io } from "next/cache";
 
 import { db } from "@/db";
 import { categories, products, stock } from "@/db/schema";
 import { formatPrice } from "@/lib/format-price";
 
-// Cached for display only. Anything that sells stock must read it uncached.
+// Cached for display only, except the cart. Anything that sells stock must read it uncached.
 // The product page needs cached reads, and "minutes" is the shortest preset it accepts.
 
 function selectProducts() {
@@ -64,6 +64,20 @@ export async function getProductsBySlugs(slugs: string[]): Promise<Product[]> {
   const rows = await selectProducts().where(inArray(products.slug, slugs));
   return rows.map(toProduct).sort((a, b) => slugs.indexOf(a.slug) - slugs.indexOf(b.slug));
 }
+
+/** Live prices and stock for the cart, in the order given. Never cached. */
+export async function getCartProducts(slugs: string[]) {
+  if (slugs.length === 0) return [];
+  // Opening a database connection uses random values, which Next.js rejects
+  // while prerendering. This waits for a real request first.
+  await io();
+  const rows = await selectProducts().where(inArray(products.slug, slugs));
+  return rows
+    .map((row) => ({ ...toProduct(row), priceCents: row.priceCents }))
+    .sort((a, b) => slugs.indexOf(a.slug) - slugs.indexOf(b.slug));
+}
+
+export type CartProduct = Awaited<ReturnType<typeof getCartProducts>>[number];
 
 /** In-stock products to show beside this one: same category first, then the rest. */
 export async function getRecommendations(slug: string, limit = 4): Promise<Product[]> {

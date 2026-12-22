@@ -13,7 +13,8 @@ Requires Node 24 (`.nvmrc`). If `npm` is missing in a non-interactive shell, run
 - `npm run typecheck`: runs `next typegen` before `tsc`, because global route types such as `LayoutProps<"/">` are generated. Bare `tsc` can fail or use stale types.
 - `npm run db:generate`, then `npm run db:migrate`: create and apply migrations (output in `drizzle/`)
 - `npm run db:seed`: add the sample catalog; rows that already exist are left alone
-- `npm run auth:generate`: regenerate `src/db/schema/auth.ts` from the Better Auth config
+- `npm run auth:generate`: regenerate `src/db/schema/auth.ts` from the Better Auth config. It is pinned to the installed `better-auth` version; update both together.
+- `npm run auth:make-admin -- <email>`: make an existing, verified account an admin. Sign-up never creates admins.
 
 No test runner is configured.
 
@@ -21,7 +22,7 @@ No test runner is configured.
 
 ## Architecture
 
-An online store with a homepage and product pages. No Better Auth sign-in methods are enabled.
+An online store with a homepage, product pages, a cookie cart, and email-and-password accounts (Better Auth) with customer and admin roles.
 
 The server modules form one chain: `src/env.ts` → `src/db/index.ts` → `src/lib/auth.ts` → `src/app/api/auth/[...all]/route.ts`. Importing any of them validates the environment, so keep them out of client components.
 
@@ -41,6 +42,19 @@ The server modules form one chain: `src/env.ts` → `src/db/index.ts` → `src/l
 - **Stock for checkout**: cached stock is for display only. Code that sells stock must read it uncached, in a transaction.
 - **Seeding**: `src/db/seed.ts` must stay safe to rerun and never overwrite existing rows.
 - **Builds**: `next build` needs the database reachable, migrated and holding at least one product.
+
+### Auth conventions
+
+- **One way in**: pages, Server Actions and future order code get the user only through `src/lib/session.ts` (`getCurrentUser`, `requireUser`, `requireAdmin`). Don't call `auth.api.getSession` elsewhere. It returns a narrow user; never pass sessions, tokens or password data to the client.
+- **Check in every action and protected page**, close to the data. Layout or header checks don't protect anything, and Server Actions can be called directly. When orders exist, check ownership too, not just sign-in.
+- **Never read the session inside `use cache`**: cached results are shared by every visitor. To cache per-user data, pass the user id to a separate, unexported cached function.
+- **Keep the session out of the root layout and header**: it would make every page dynamic and break the product page's `ensureStatic`. Read it inside `<Suspense>` on the pages that need it, with nothing private outside the boundary (see `src/app/admin/page.tsx`).
+- **Forms**: Server Actions call `auth.api.*`; there is no auth client library. Validate input with the schemas in `src/lib/auth-validation.ts`, and keep messages from revealing whether an email has an account.
+- **Rate limits**: Better Auth's own limiter only covers requests to `/api/auth`, not `auth.api.*` calls. Every auth Server Action must call `allowAttempt()` from `src/lib/rate-limit.ts`. Its IP limit trusts `x-forwarded-for`, so on a host other than Vercel, make sure the platform sets that header; the per-email and per-user limits hold regardless.
+- **Redirects**: pass any `?next=` value through `safeNextPath()` from `src/lib/safe-redirect.ts`.
+- **Email**: `src/lib/email.ts` only prints emails, in development or with `UNSAFE_LOG_EMAILS=true` (local production testing only). In production it throws until a real email service is connected there; do that before launch.
+- **Environments**: `BETTER_AUTH_URL` must match each environment's real address, or cookies, email links and origin checks break. Each environment needs its own `BETTER_AUTH_SECRET`; changing it signs everyone out.
+- **Users and orders**: deleting a user deletes their sessions and accounts. A future `orders.user_id` should use `restrict` or `set null` so order history survives.
 
 ## Next.js configuration
 

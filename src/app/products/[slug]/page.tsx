@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { AddToCart } from "@/components/add-to-cart";
 import { ProductDetails } from "@/components/product-details";
 import { ProductGrid } from "@/components/product-grid";
 import { SectionHeading } from "@/components/section-heading";
@@ -73,6 +74,11 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
 
             <div className="mt-6 mb-8">
               <StockStatus stock={product.stock} />
+              {product.stock > 0 && (
+                <div className="mt-5">
+                  <AddToCart slug={product.slug} />
+                </div>
+              )}
             </div>
             <ProductDetails
               items={[{ term: "Category", detail: product.category }, ...product.details]}

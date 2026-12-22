@@ -42,5 +42,3 @@ next-env.d.ts
 
 # keep the template
 !.env.example
-
-.env.example
